@@ -38,7 +38,7 @@ class TeeOutput:
         self.file = open(filepath, 'w', encoding='utf-8')
         self.stdout = sys.stdout
         self.stderr = sys.stderr
-        
+
     def write(self, text):
         # Write to console
         self.stdout.write(text)
@@ -46,20 +46,20 @@ class TeeOutput:
         # Write to file
         self.file.write(text)
         self.file.flush()
-        
+
     def flush(self):
         self.stdout.flush()
         self.file.flush()
-        
+
     def close(self):
         if self.file:
             self.file.close()
-            
+
     def __enter__(self):
         sys.stdout = self
         sys.stderr = self
         return self
-        
+
     def __exit__(self, exc_type, exc_val, exc_tb):
         sys.stdout = self.stdout
         sys.stderr = self.stderr
@@ -87,8 +87,8 @@ try:
       KaggleDatasetAdapter.PANDAS,
       "jsrojas/labeled-network-traffic-flows-114-applications",
       file_path,
-      # Provide any additional arguments like 
-      # sql_query or pandas_kwargs. See the 
+      # Provide any additional arguments like
+      # sql_query or pandas_kwargs. See the
       # documenation for more information:
       # https://github.com/Kaggle/kagglehub/blob/main/README.md#kaggledatasetadapterpandas
     )
@@ -154,7 +154,7 @@ if 'application_protocol' in df_clean.columns:
     protocol_counts = df_clean['application_protocol'].value_counts()
     protocols_to_keep = protocol_counts[protocol_counts >= 2].index
     protocols_to_drop = protocol_counts[protocol_counts < 2].index
-    
+
     if len(protocols_to_drop) > 0:
         print(f"5. Dropping {len(protocols_to_drop)} application_protocol class(es) with < 2 samples:")
         for proto in protocols_to_drop:
@@ -194,13 +194,13 @@ if len(classes_to_drop) > 0:
     print(f"\n⚠️  Final safety check: Dropping {len(classes_to_drop)} class(es) with < 2 samples:")
     for cls in classes_to_drop:
         print(f"   - {cls}: {class_counts[cls]} sample(s)")
-    
+
     # Filter dataframe to keep only classes with >= 2 samples
     mask = y.isin(classes_to_keep)
     df = df[mask].reset_index(drop=True)
     X = df.drop(columns=['application_protocol'])
     y = df['application_protocol']
-    
+
     print(f"✅ Final filtered data: {len(df)} rows, {len(classes_to_keep)} classes")
 else:
     print(f"\n✅ All classes have >= 2 samples: {len(df)} rows, {len(classes_to_keep)} classes")
@@ -329,75 +329,75 @@ except Exception as e:
     print(f"❌ Error running Mclust with fixed model: {e}")
     print(f"⚠️  Attempting model discovery on sample of training data...")
     use_fixed_model = False
-    
+
     # Sample training data for model discovery
     n_samples = min(FALLBACK_SAMPLE_SIZE, len(X_train_for_mclust))
     print(f"  Sampling {n_samples} rows from {len(X_train_for_mclust)} training samples for model discovery...")
     sample_indices = np.random.choice(len(X_train_for_mclust), n_samples, replace=False)
     X_train_sample = X_train_for_mclust[sample_indices]
-    
+
     # Convert sample to R format
     X_train_sample_df = pd.DataFrame(X_train_sample)
     with localconverter(ro.default_converter + pandas2ri.converter):
         ro.globalenv['X_train_sample_r'] = X_train_sample_df
     ro.r('X_train_sample_r <- as.matrix(X_train_sample_r)')
-    
+
     # Run auto-search on sample to find best model
     print(f"  Running auto-search on sample to discover best model...")
     ro.r('mclust_sample_results <- Mclust(X_train_sample_r)')
-    
+
     # Verify sample results are valid
     ro.r('is_null_sample <- is.null(mclust_sample_results)')
     is_null_sample = bool(ro.r('is_null_sample')[0])
     if is_null_sample:
         raise RuntimeError("Mclust failed on sample. Data may be unsuitable for clustering.")
-    
+
     # Extract discovered model and G from sample with validation
     ro.r('discovered_model <- mclust_sample_results$modelName')
     ro.r('discovered_G <- mclust_sample_results$G')
     ro.r('is_null_model <- is.null(discovered_model)')
     ro.r('is_null_G <- is.null(discovered_G)')
-    
+
     is_null_model = bool(ro.r('is_null_model')[0])
     is_null_G = bool(ro.r('is_null_G')[0])
-    
+
     if is_null_model or is_null_G:
         raise RuntimeError("Could not extract model or G from sample results. Mclust may have failed.")
-    
+
     discovered_model_name = str(ro.r('discovered_model')[0])
     discovered_G = int(ro.r('discovered_G')[0])
-    
+
     # Validate discovered model name (should be valid Mclust model like "VEV", "EEE", etc.)
     valid_models = ['EII', 'VII', 'EEI', 'VEI', 'EVI', 'VVI', 'EEE', 'VEE', 'EVE', 'VVE', 'EEV', 'VEV', 'EVV', 'VVV']
     if discovered_model_name not in valid_models and discovered_model_name != 'XXX':
         print(f"⚠️  Warning: Discovered model '{discovered_model_name}' may not be valid")
-    
+
     # Check if only 1 cluster was found
     if discovered_G == 1:
         print(f"⚠️  WARNING: Mclust found only 1 cluster (G=1). This suggests:")
         print(f"     - Data may be too homogeneous after preprocessing")
         print(f"     - Consider using K-Means instead (experiment_k_means.py)")
         print(f"     - Or try different preprocessing (enable PCA, adjust variance threshold)")
-    
+
     print(f"  ✅ Discovered model: {discovered_model_name}, G={discovered_G} from sample")
-    
+
     # If G=1, warn but continue
     if discovered_G == 1:
         print(f"  ⚠️  Proceeding with G=1 (single cluster) - classification will be limited")
-    
+
     print(f"  Applying discovered model to full training dataset...")
-    
+
     # Apply discovered model to full training data
     ro.r(f'mclust_results <- Mclust(X_train_r, modelNames="{discovered_model_name}", G={discovered_G})')
-    
+
     # Clean up temporary R variables
     ro.r('rm(is_null_sample, is_null_model, is_null_G)')
-    
+
     # Clean up sample data
     ro.r('rm(X_train_sample_r, mclust_sample_results, discovered_model, discovered_G, is_null_result)')
     del X_train_sample_df
     ro.r('gc()')
-    
+
     # Verify full dataset fit worked
     ro.r('is_null_result <- is.null(mclust_results)')
     is_null_result = bool(ro.r('is_null_result')[0])
@@ -477,14 +477,14 @@ try:
     is_null_result = bool(ro.r('is_null_result')[0])
     if is_null_result:
         raise ValueError("mclust_results is NULL - Mclust failed")
-    
+
     # Check if classification exists and is not NULL
     ro.r('classification_check <- is.null(mclust_results$classification)')
     is_null = bool(ro.r('classification_check')[0])
-    
+
     if is_null:
         raise ValueError("Classification is NULL, using predict() instead")
-    
+
     # Try to extract classification directly
     classification_r = ro.r('mclust_results$classification')
     train_clusters = np.array(classification_r).astype(int)
@@ -553,12 +553,12 @@ cluster_label_counts = {}
 for cluster_id in sorted(train_with_clusters['Mclust_Cluster'].unique()):
     cluster_train_data = train_with_clusters[train_with_clusters['Mclust_Cluster'] == cluster_id]
     label_counts = cluster_train_data['true_label'].value_counts()
-    
+
     if len(label_counts) > 0:
         # Get the most common label
         most_common_label = label_counts.index[0]
         most_common_count = label_counts.iloc[0]
-        
+
         # Check for ties
         ties = label_counts[label_counts == most_common_count]
         if len(ties) > 1:
@@ -567,7 +567,7 @@ for cluster_id in sorted(train_with_clusters['Mclust_Cluster'].unique()):
             print(f"  Cluster {cluster_id}: TIE detected - randomly chose '{most_common_label}' from {len(ties)} tied labels")
         else:
             print(f"  Cluster {cluster_id}: Assigned '{most_common_label}' ({most_common_count}/{len(cluster_train_data)} training samples)")
-        
+
         cluster_labels[cluster_id] = most_common_label
         cluster_label_counts[cluster_id] = label_counts.to_dict()
     else:
@@ -640,41 +640,41 @@ if 'y_test' in globals():
     print("\n" + "="*80)
     print("TRANSDUCTIVE CLASSIFICATION EVALUATION")
     print("="*80)
-    
+
     try:
         print("\n=== Cluster vs. True Label (TEST) ===")
         print(pd.crosstab(test_with_clusters_full['true_label'], test_with_clusters_full['Mclust_Cluster']).head(30))
     except Exception as e:
         print(f"(Could not compute crosstab: {e})")
-    
+
     try:
         print("\n=== Transductive Label vs. True Label (TEST) ===")
-        transductive_crosstab = pd.crosstab(test_with_clusters_full['true_label'], 
+        transductive_crosstab = pd.crosstab(test_with_clusters_full['true_label'],
                                            test_with_clusters_full['transductive_label'],
                                            margins=True)
         print(transductive_crosstab)
-        
+
         # Calculate accuracy
         correct = (test_with_clusters_full['transductive_label'] == test_with_clusters_full['true_label']).sum()
         total = len(test_with_clusters_full)
         accuracy = correct / total
-        
+
         print(f"\n✅ Transductive Classification Accuracy: {accuracy:.4f} ({correct}/{total})")
-        
+
         # Per-class accuracy
         print("\nPer-class Accuracy:")
         for label in sorted(test_with_clusters_full['true_label'].unique()):
             label_mask = test_with_clusters_full['true_label'] == label
             if label_mask.sum() > 0:
-                label_correct = (test_with_clusters_full.loc[label_mask, 'transductive_label'] == 
+                label_correct = (test_with_clusters_full.loc[label_mask, 'transductive_label'] ==
                                test_with_clusters_full.loc[label_mask, 'true_label']).sum()
                 label_total = label_mask.sum()
                 label_acc = label_correct / label_total
                 print(f"  {label}: {label_acc:.4f} ({label_correct}/{label_total})")
-        
+
     except Exception as e:
         print(f"(Could not compute transductive classification metrics: {e})")
-    
+
     try:
         ari = adjusted_rand_score(test_with_clusters_full['true_label'], test_with_clusters_full['Mclust_Cluster'])
         nmi = normalized_mutual_info_score(test_with_clusters_full['true_label'], test_with_clusters_full['Mclust_Cluster'])
@@ -697,7 +697,7 @@ def prepare_transaction_data_for_apriori(df_data, label_col='transductive_label'
     Extracts ports, protocols, and flow characteristics, then discretizes them.
     """
     transactions = []
-    
+
     # Identify feature columns (ports, protocols, flow characteristics)
     # Common network flow features
     port_cols = [col for col in df_data.columns if 'port' in col.lower() or 'Port' in col]
@@ -705,10 +705,10 @@ def prepare_transaction_data_for_apriori(df_data, label_col='transductive_label'
     byte_cols = [col for col in df_data.columns if 'byte' in col.lower() or 'Byte' in col]
     packet_cols = [col for col in df_data.columns if 'packet' in col.lower() or 'Packet' in col]
     duration_cols = [col for col in df_data.columns if 'duration' in col.lower() or 'Duration' in col]
-    
+
     # Select numeric columns for discretization
     numeric_cols = df_data.select_dtypes(include=[np.number]).columns.tolist()
-    
+
     # Calculate medians for discretization (only on available columns)
     medians = {}
     for col in numeric_cols:
@@ -717,23 +717,23 @@ def prepare_transaction_data_for_apriori(df_data, label_col='transductive_label'
                 medians[col] = df_data[col].median()
             except:
                 pass
-    
+
     for idx, row in df_data.iterrows():
         transaction = []
-        
+
         # Add label as an item
         if label_col in df_data.columns:
             label = str(row[label_col]).strip()
             if pd.notna(label) and label != '' and label != 'nan':
                 transaction.append(f"label_{label}")
-        
+
         # Add protocol information
         for col in protocol_cols:
             if col in df_data.columns:
                 value = str(row[col]).strip()
                 if pd.notna(value) and value != '' and value != 'nan':
                     transaction.append(f"protocol_{value}")
-        
+
         # Add port information (discretize into ranges)
         for col in port_cols:
             if col in df_data.columns:
@@ -749,7 +749,7 @@ def prepare_transaction_data_for_apriori(df_data, label_col='transductive_label'
                             transaction.append(f"{col}_dynamic")
                 except:
                     pass
-        
+
         # Discretize numeric features (bytes, packets, duration)
         for col in numeric_cols:
             if col in df_data.columns and col in medians and col != label_col:
@@ -763,14 +763,14 @@ def prepare_transaction_data_for_apriori(df_data, label_col='transductive_label'
                             transaction.append(f"{col}_low")
                 except:
                     pass
-        
+
         transactions.append(transaction)
-    
+
     # Convert to binary matrix
     te = TransactionEncoder()
     te_ary = te.fit(transactions).transform(transactions)
     df_transactions = pd.DataFrame(te_ary, columns=te.columns_)
-    
+
     return df_transactions, transactions
 
 # ============================================================================
@@ -782,13 +782,13 @@ ASSOCIATION_RULE_CONFIG = {
     'min_support': 0.1,           # Minimum support for frequent itemsets
     'min_confidence': 0.6,          # Minimum confidence for rule generation
     'min_lift': 1.0,               # Minimum lift to keep rules (filters weak associations)
-    
+
     # Rule Application Parameters
     'min_confidence_threshold': 0.85,  # Minimum confidence to match a rule to a flow
     'min_lift_threshold': 1.5,          # Minimum lift to match a rule to a flow
     'override_confidence': 0.80,        # Minimum confidence to override transductive label
     'override_lift': 1.5,               # Minimum lift to override transductive label
-    
+
     # Advanced Options
     'max_rule_length': 3,          # Maximum number of items in a rule (antecedents + consequent)
     'min_cluster_samples': 10,      # Minimum samples required to generate rules for a cluster
@@ -830,39 +830,39 @@ all_clusters = sorted(train_with_clusters['Mclust_Cluster'].unique())
 
 for cluster_id in all_clusters:
     print(f"\n  Processing Cluster {cluster_id}...")
-    
+
     # Get training data for this cluster only
     cluster_train_data = train_with_clusters_data[train_with_clusters_data['Mclust_Cluster'] == cluster_id].copy()
-    
+
     if len(cluster_train_data) < min_cluster_samples:
         print(f"    ⚠️  Skipping cluster {cluster_id}: too few samples ({len(cluster_train_data)} < {min_cluster_samples})")
         cluster_rules_dict[cluster_id] = pd.DataFrame()
         cluster_transactions_dict[cluster_id] = pd.DataFrame()
         continue
-    
+
     # Show label distribution in this cluster
     label_dist = cluster_train_data['true_label'].value_counts()
     print(f"    Samples: {len(cluster_train_data)}, Classes: {len(label_dist)}")
     print(f"    Label distribution: {dict(label_dist.head(5))}")
-    
+
     # Prepare transaction data for this cluster using TRUE labels
     try:
         df_transactions_cluster, transactions_cluster = prepare_transaction_data_for_apriori(
-            cluster_train_data, 
+            cluster_train_data,
             label_col='true_label'  # Use TRUE labels, not transductive!
         )
-        
+
         if len(df_transactions_cluster) == 0:
             print(f"    ⚠️  No transactions generated for cluster {cluster_id}")
             cluster_rules_dict[cluster_id] = pd.DataFrame()
             cluster_transactions_dict[cluster_id] = pd.DataFrame()
             continue
-        
+
         print(f"    Prepared {len(df_transactions_cluster)} transactions with {len(df_transactions_cluster.columns)} items")
-        
+
         # Adjust min_support for smaller clusters (lower threshold for fewer samples)
         cluster_min_support = max(0.05, min_support * (1000 / max(len(df_transactions_cluster), 1000)))
-        
+
         # Generate frequent itemsets for this cluster
         try:
             frequent_itemsets = apriori(
@@ -872,42 +872,42 @@ for cluster_id in all_clusters:
                 verbose=0,
                 max_len=max_rule_length  # Limit to rules with max N items
             )
-            
+
             if len(frequent_itemsets) == 0:
                 print(f"    ⚠️  No frequent itemsets found for cluster {cluster_id}")
                 cluster_rules_dict[cluster_id] = pd.DataFrame()
                 cluster_transactions_dict[cluster_id] = df_transactions_cluster
                 continue
-            
+
             # Generate association rules
             rules = association_rules(frequent_itemsets, metric="confidence", min_threshold=min_confidence)
-            
+
             if len(rules) == 0:
                 print(f"    ⚠️  No association rules found for cluster {cluster_id}")
                 cluster_rules_dict[cluster_id] = pd.DataFrame()
                 cluster_transactions_dict[cluster_id] = df_transactions_cluster
                 continue
-            
+
             # Filter rules where consequent contains a label
             label_rules = rules[rules['consequents'].astype(str).str.contains('label_', na=False)]
-            
+
             # Filter rules with lift >= min_lift
             label_rules_high_lift = label_rules[label_rules['lift'] >= min_lift]
-            
+
             if len(label_rules_high_lift) == 0:
                 print(f"    ⚠️  No rules with lift >= {min_lift} for cluster {cluster_id}. Using all label rules.")
                 cluster_rules = label_rules.copy()
             else:
                 cluster_rules = label_rules_high_lift.copy()
-            
+
             # Sort by confidence
             cluster_rules = cluster_rules.sort_values('confidence', ascending=False)
-            
+
             cluster_rules_dict[cluster_id] = cluster_rules
             cluster_transactions_dict[cluster_id] = df_transactions_cluster
-            
+
             print(f"    ✅ Generated {len(cluster_rules)} rules for cluster {cluster_id}")
-            
+
             # Show top rules for this cluster
             if len(cluster_rules) > 0:
                 print(f"    Top 3 rules:")
@@ -917,12 +917,12 @@ for cluster_id in all_clusters:
                         antecedents += f" ... (+{len(rule['antecedents'])-2} more)"
                     consequents = ', '.join([str(c) for c in list(rule['consequents'])])
                     print(f"      {antecedents} -> {consequents} (conf={rule['confidence']:.3f}, lift={rule['lift']:.3f})")
-        
+
         except Exception as e:
             print(f"    ❌ Error generating rules for cluster {cluster_id}: {e}")
             cluster_rules_dict[cluster_id] = pd.DataFrame()
             cluster_transactions_dict[cluster_id] = df_transactions_cluster
-    
+
     except Exception as e:
         print(f"    ❌ Error preparing transactions for cluster {cluster_id}: {e}")
         cluster_rules_dict[cluster_id] = pd.DataFrame()
@@ -991,17 +991,17 @@ print("-"*80)
 for cluster_id in sorted(cluster_rules_dict.keys()):
     if len(cluster_rules_dict[cluster_id]) == 0:
         continue
-    
+
     # Get the dominant class for this cluster
     dominant_class = cluster_labels.get(cluster_id, None)
-    
+
     if dominant_class is None:
         print(f"  Cluster {cluster_id}: No dominant class assigned - keeping all rules")
         continue
-    
+
     # Filter out rules where the consequent label matches the dominant class
     initial_count = len(cluster_rules_dict[cluster_id])
-    
+
     # Keep only rules where the consequent label is NOT the dominant class
     filtered_rules_mask = []
     for idx, rule in cluster_rules_dict[cluster_id].iterrows():
@@ -1011,13 +1011,13 @@ for cluster_id in sorted(cluster_rules_dict.keys()):
             if 'label_' in str(consequent):
                 rule_label = str(consequent).replace('label_', '')
                 break
-        
+
         # Keep rule if it's NOT for the dominant class
         if rule_label is not None and rule_label != dominant_class:
             filtered_rules_mask.append(True)
         else:
             filtered_rules_mask.append(False)
-    
+
     # Update cluster_rules_dict with filtered rules
     if sum(filtered_rules_mask) > 0:
         cluster_rules_dict[cluster_id] = cluster_rules_dict[cluster_id][filtered_rules_mask].copy()
@@ -1054,14 +1054,14 @@ print(f"\n  Total rules after filtering: {total_rules_after} (dropped {total_rul
 # Apply rules for reclassification
 print("\n[10.3] Applying association rules for reclassification...")
 
-def apply_rules_for_reclassification_per_cluster(data, cluster_rules_dict, cluster_transactions_dict, 
+def apply_rules_for_reclassification_per_cluster(data, cluster_rules_dict, cluster_transactions_dict,
                                                   min_confidence_threshold=None, min_lift_threshold=None,
                                                   override_confidence=None, override_lift=None):
     """
     Match flows to cluster-specific association rules and reclassify.
     Uses rules from the cluster that each flow belongs to.
     Works for both training and test data.
-    
+
     Parameters use global ASSOCIATION_RULE_CONFIG if not provided.
     """
     # Use global config if parameters not provided
@@ -1075,53 +1075,53 @@ def apply_rules_for_reclassification_per_cluster(data, cluster_rules_dict, clust
         override_lift = ASSOCIATION_RULE_CONFIG['override_lift']
     reclassified_indices = []
     association_rule_labels = []
-    
+
     # Reset index for easier processing
     data_ordered = data.reset_index(drop=True)
-    
+
     for i in range(len(data_ordered)):
         cluster_id = data_ordered.loc[i, 'Mclust_Cluster']
         transductive_label = data_ordered.loc[i, 'transductive_label']
-        
+
         # Get rules for this cluster
         if cluster_id not in cluster_rules_dict or len(cluster_rules_dict[cluster_id]) == 0:
             # No rules for this cluster, keep transductive label
             association_rule_labels.append(transductive_label)
             continue
-        
+
         cluster_rules = cluster_rules_dict[cluster_id]
         cluster_transactions = cluster_transactions_dict.get(cluster_id, pd.DataFrame())
-        
+
         # Prepare this single flow as a transaction
         flow_data = data_ordered.iloc[[i]].copy()
         flow_transactions, _ = prepare_transaction_data_for_apriori(flow_data, label_col='transductive_label')
-        
+
         # Align columns with cluster training transactions
         if len(cluster_transactions) > 0:
             # Add missing columns with False
             for col in cluster_transactions.columns:
                 if col not in flow_transactions.columns:
                     flow_transactions[col] = False
-            
+
             # Remove columns not in cluster transactions
             for col in flow_transactions.columns:
                 if col not in cluster_transactions.columns:
                     flow_transactions = flow_transactions.drop(columns=[col])
-            
+
             # Reorder to match
             flow_transactions = flow_transactions[cluster_transactions.columns]
         else:
             # If no cluster transactions available, skip rule matching
             association_rule_labels.append(transductive_label)
             continue
-        
+
         # Find matching rules (where all antecedents are present in the flow)
         matching_rules = []
         flow_items = set([col for col in flow_transactions.columns if flow_transactions[col].iloc[0] == True])
-        
+
         for rule_idx, rule in cluster_rules.iterrows():
             antecedents = set(rule['antecedents'])
-            
+
             # Check if all antecedents are in flow AND rule meets thresholds
             if antecedents.issubset(flow_items) and rule['confidence'] >= min_confidence_threshold and rule['lift'] >= min_lift_threshold:
                 # Extract label from consequent
@@ -1131,11 +1131,11 @@ def apply_rules_for_reclassification_per_cluster(data, cluster_rules_dict, clust
                         label = str(consequent).replace('label_', '')
                         matching_rules.append((rule['confidence'], rule['lift'], label))
                         break
-        
+
         if matching_rules:
             # Use rule with highest confidence (and high lift)
             best_rule = max(matching_rules, key=lambda x: (x[0], x[1]))  # Sort by confidence, then lift
-            
+
             # Only reclassify if rule label is DIFFERENT from transductive label
             # AND rule meets override thresholds
             if best_rule[2] != transductive_label and best_rule[0] >= override_confidence and best_rule[1] >= override_lift:
@@ -1148,11 +1148,11 @@ def apply_rules_for_reclassification_per_cluster(data, cluster_rules_dict, clust
         else:
             # Keep original transductive label
             association_rule_labels.append(transductive_label)
-    
+
     # Add association rule labels to result
     result_data = data.copy()
     result_data['association_rule_label'] = association_rule_labels
-    
+
     return result_data, reclassified_indices
 
 # Apply per-cluster rules for reclassification to BOTH training and test data
@@ -1162,17 +1162,17 @@ if len([r for r in cluster_rules_dict.values() if len(r) > 0]) > 0:
     # Apply rules to TRAINING data
     print("  Applying rules to TRAINING data...")
     train_with_rules, train_reclassified = apply_rules_for_reclassification_per_cluster(
-        train_with_clusters_full, 
+        train_with_clusters_full,
         cluster_rules_dict,
         cluster_transactions_dict
         # Uses thresholds from ASSOCIATION_RULE_CONFIG automatically
     )
     print(f"    Reclassified {len(train_reclassified)} training flows ({100*len(train_reclassified)/len(train_with_clusters_full):.2f}%)")
-    
+
     # Apply rules to TEST data
     print("  Applying rules to TEST data...")
     test_with_rules, test_reclassified = apply_rules_for_reclassification_per_cluster(
-        test_with_clusters_full, 
+        test_with_clusters_full,
         cluster_rules_dict,
         cluster_transactions_dict
         # Uses thresholds from ASSOCIATION_RULE_CONFIG automatically
@@ -1195,12 +1195,12 @@ def extract_ip_port_patterns_per_cluster(cluster_rules_dict):
     Combines patterns from all clusters.
     """
     patterns = {}
-    
+
     # Combine rules from all clusters
     for cluster_id, rules_df in cluster_rules_dict.items():
         if len(rules_df) == 0:
             continue
-        
+
         for rule_idx, rule in rules_df.iterrows():
             # Extract label from consequent
             consequents = list(rule['consequents'])
@@ -1209,10 +1209,10 @@ def extract_ip_port_patterns_per_cluster(cluster_rules_dict):
                 if 'label_' in str(consequent):
                     label = str(consequent).replace('label_', '')
                     break
-            
+
             if label is None:
                 continue
-            
+
             if label not in patterns:
                 patterns[label] = {
                     'port_ranges': [],
@@ -1221,9 +1221,9 @@ def extract_ip_port_patterns_per_cluster(cluster_rules_dict):
                     'rules': [],
                     'clusters': set()
                 }
-            
+
             patterns[label]['clusters'].add(cluster_id)
-            
+
             # Extract patterns from antecedents
             antecedents = list(rule['antecedents'])
             for antecedent in antecedents:
@@ -1234,7 +1234,7 @@ def extract_ip_port_patterns_per_cluster(cluster_rules_dict):
                     patterns[label]['protocols'].append(ant_str)
                 else:
                     patterns[label]['flow_characteristics'].append(ant_str)
-            
+
             patterns[label]['rules'].append({
                 'cluster': cluster_id,
                 'antecedents': antecedents,
@@ -1242,7 +1242,7 @@ def extract_ip_port_patterns_per_cluster(cluster_rules_dict):
                 'support': rule['support'],
                 'lift': rule['lift']
             })
-    
+
     # Deduplicate and summarize
     for label in patterns:
         patterns[label]['port_ranges'] = list(set(patterns[label]['port_ranges']))
@@ -1251,7 +1251,7 @@ def extract_ip_port_patterns_per_cluster(cluster_rules_dict):
         patterns[label]['clusters'] = sorted(list(patterns[label]['clusters']))
         # Sort rules by confidence
         patterns[label]['rules'] = sorted(patterns[label]['rules'], key=lambda x: x['confidence'], reverse=True)
-    
+
     return patterns
 
 ip_port_patterns = extract_ip_port_patterns_per_cluster(cluster_rules_dict)
@@ -1284,18 +1284,18 @@ def calculate_classification_metrics(y_true, y_pred, class_label):
     # Convert to binary classification (class_label vs all others)
     y_true_binary = (y_true == class_label).astype(int)
     y_pred_binary = (y_pred == class_label).astype(int)
-    
+
     # Calculate confusion matrix components
     TP = ((y_true_binary == 1) & (y_pred_binary == 1)).sum()
     FP = ((y_true_binary == 0) & (y_pred_binary == 1)).sum()
     FN = ((y_true_binary == 1) & (y_pred_binary == 0)).sum()
     TN = ((y_true_binary == 0) & (y_pred_binary == 0)).sum()
-    
+
     # Calculate metrics
     precision = TP / (TP + FP) if (TP + FP) > 0 else 0.0
     recall = TP / (TP + FN) if (TP + FN) > 0 else 0.0
     accuracy = TP / (TP + FP) if (TP + FP) > 0 else 0.0
-    
+
     return {
         'TP': TP,
         'FP': FP,
@@ -1314,10 +1314,10 @@ print("="*80)
 if 'true_label' in train_with_rules.columns:
     # ========== TRAINING SET METRICS ==========
     print("\n[11.1] Calculating per-class metrics for TRAINING set...")
-    
+
     # Get all classes from training data
     train_all_classes = sorted(train_with_rules['true_label'].unique())
-    
+
     # Per-class metrics for transductive classification (TRAINING)
     train_transductive_metrics = []
     for class_label in train_all_classes:
@@ -1330,9 +1330,9 @@ if 'true_label' in train_with_rules.columns:
         metrics['Method'] = 'Transductive'
         metrics['Dataset'] = 'Training'
         train_transductive_metrics.append(metrics)
-    
+
     train_transductive_metrics_df = pd.DataFrame(train_transductive_metrics)
-    
+
     # Per-class metrics for association rule classification (TRAINING)
     train_association_metrics = []
     for class_label in train_all_classes:
@@ -1345,57 +1345,57 @@ if 'true_label' in train_with_rules.columns:
         metrics['Method'] = 'Association Rule'
         metrics['Dataset'] = 'Training'
         train_association_metrics.append(metrics)
-    
+
     train_association_metrics_df = pd.DataFrame(train_association_metrics)
-    
+
     # Overall accuracy for training
     train_transductive_overall_accuracy = (train_with_rules['transductive_label'] == train_with_rules['true_label']).sum() / len(train_with_rules)
     train_association_overall_accuracy = (train_with_rules['association_rule_label'] == train_with_rules['true_label']).sum() / len(train_with_rules)
-    
+
     # Combine training metrics
     train_all_metrics_df = pd.concat([train_transductive_metrics_df, train_association_metrics_df], ignore_index=True)
-    
+
     # Display training results
     print("\n" + "-"*80)
     print("PER-CLASS METRICS (TRAINING)")
     print("-"*80)
-    
+
     display_cols = ['Method', 'Class', 'TP', 'FP', 'FN', 'TN', 'Precision', 'Recall', 'Accuracy']
     train_metrics_display = train_all_metrics_df[display_cols].copy()
     train_metrics_display['Precision'] = train_metrics_display['Precision'].apply(lambda x: f"{x:.4f}")
     train_metrics_display['Recall'] = train_metrics_display['Recall'].apply(lambda x: f"{x:.4f}")
     train_metrics_display['Accuracy'] = train_metrics_display['Accuracy'].apply(lambda x: f"{x:.4f}")
-    
+
     print(train_metrics_display.to_string(index=False))
-    
+
     print("\n" + "-"*80)
     print("OVERALL METRICS (TRAINING)")
     print("-"*80)
     print(f"Transductive Classification Overall Accuracy: {train_transductive_overall_accuracy:.4f}")
     print(f"Association Rule Classification Overall Accuracy: {train_association_overall_accuracy:.4f}")
     print(f"Improvement: {train_association_overall_accuracy - train_transductive_overall_accuracy:+.4f}")
-    
+
     # Calculate overall accuracy using the formula: sum(TP) / sum(TP + FP)
     train_transductive_total_tp = train_transductive_metrics_df['TP'].sum()
     train_transductive_total_fp = train_transductive_metrics_df['FP'].sum()
     train_transductive_formula_accuracy = train_transductive_total_tp / (train_transductive_total_tp + train_transductive_total_fp) if (train_transductive_total_tp + train_transductive_total_fp) > 0 else 0.0
-    
+
     train_association_total_tp = train_association_metrics_df['TP'].sum()
     train_association_total_fp = train_association_metrics_df['FP'].sum()
     train_association_formula_accuracy = train_association_total_tp / (train_association_total_tp + train_association_total_fp) if (train_association_total_tp + train_association_total_fp) > 0 else 0.0
-    
+
     print(f"\nOverall Accuracy (Formula: sum(TP)/sum(TP+FP)):")
     print(f"  Transductive: {train_transductive_formula_accuracy:.4f}")
     print(f"  Association Rule: {train_association_formula_accuracy:.4f}")
-    
+
     # Training confusion matrices
     print("\n" + "-"*80)
     print("CONFUSION MATRICES (TRAINING)")
     print("-"*80)
-    
+
     print("\nTransductive Classification:")
     print(pd.crosstab(train_with_rules['true_label'], train_with_rules['transductive_label'], margins=True))
-    
+
     print("\nAssociation Rule Classification:")
     print(pd.crosstab(train_with_rules['true_label'], train_with_rules['association_rule_label'], margins=True))
 else:
@@ -1408,10 +1408,10 @@ print("="*80)
 
 if 'y_test' in globals() and 'true_label' in test_with_rules.columns:
     print("\n[11.2] Calculating per-class metrics for TEST set...")
-    
+
     # Get all classes from test data
     test_all_classes = sorted(test_with_rules['true_label'].unique())
-    
+
     # Per-class metrics for transductive classification (TEST)
     test_transductive_metrics = []
     for class_label in test_all_classes:
@@ -1424,9 +1424,9 @@ if 'y_test' in globals() and 'true_label' in test_with_rules.columns:
         metrics['Method'] = 'Transductive'
         metrics['Dataset'] = 'Test'
         test_transductive_metrics.append(metrics)
-    
+
     test_transductive_metrics_df = pd.DataFrame(test_transductive_metrics)
-    
+
     # Per-class metrics for association rule classification (TEST)
     test_association_metrics = []
     for class_label in test_all_classes:
@@ -1439,60 +1439,60 @@ if 'y_test' in globals() and 'true_label' in test_with_rules.columns:
         metrics['Method'] = 'Association Rule'
         metrics['Dataset'] = 'Test'
         test_association_metrics.append(metrics)
-    
+
     test_association_metrics_df = pd.DataFrame(test_association_metrics)
-    
+
     # Overall accuracy for test
     test_transductive_overall_accuracy = (test_with_rules['transductive_label'] == test_with_rules['true_label']).sum() / len(test_with_rules)
     test_association_overall_accuracy = (test_with_rules['association_rule_label'] == test_with_rules['true_label']).sum() / len(test_with_rules)
-    
+
     # Combine test metrics
     test_all_metrics_df = pd.concat([test_transductive_metrics_df, test_association_metrics_df], ignore_index=True)
-    
+
     # Display test results
     print("\n" + "-"*80)
     print("PER-CLASS METRICS (TEST)")
     print("-"*80)
-    
+
     display_cols = ['Method', 'Class', 'TP', 'FP', 'FN', 'TN', 'Precision', 'Recall', 'Accuracy']
     test_metrics_display = test_all_metrics_df[display_cols].copy()
     test_metrics_display['Precision'] = test_metrics_display['Precision'].apply(lambda x: f"{x:.4f}")
     test_metrics_display['Recall'] = test_metrics_display['Recall'].apply(lambda x: f"{x:.4f}")
     test_metrics_display['Accuracy'] = test_metrics_display['Accuracy'].apply(lambda x: f"{x:.4f}")
-    
+
     print(test_metrics_display.to_string(index=False))
-    
+
     print("\n" + "-"*80)
     print("OVERALL METRICS (TEST)")
     print("-"*80)
     print(f"Transductive Classification Overall Accuracy: {test_transductive_overall_accuracy:.4f}")
     print(f"Association Rule Classification Overall Accuracy: {test_association_overall_accuracy:.4f}")
     print(f"Improvement: {test_association_overall_accuracy - test_transductive_overall_accuracy:+.4f}")
-    
+
     # Calculate overall accuracy using the formula: sum(TP) / sum(TP + FP)
     test_transductive_total_tp = test_transductive_metrics_df['TP'].sum()
     test_transductive_total_fp = test_transductive_metrics_df['FP'].sum()
     test_transductive_formula_accuracy = test_transductive_total_tp / (test_transductive_total_tp + test_transductive_total_fp) if (test_transductive_total_tp + test_transductive_total_fp) > 0 else 0.0
-    
+
     test_association_total_tp = test_association_metrics_df['TP'].sum()
     test_association_total_fp = test_association_metrics_df['FP'].sum()
     test_association_formula_accuracy = test_association_total_tp / (test_association_total_tp + test_association_total_fp) if (test_association_total_tp + test_association_total_fp) > 0 else 0.0
-    
+
     print(f"\nOverall Accuracy (Formula: sum(TP)/sum(TP+FP)):")
     print(f"  Transductive: {test_transductive_formula_accuracy:.4f}")
     print(f"  Association Rule: {test_association_formula_accuracy:.4f}")
-    
+
     # Test confusion matrices
     print("\n" + "-"*80)
     print("CONFUSION MATRICES (TEST)")
     print("-"*80)
-    
+
     print("\nTransductive Classification:")
     print(pd.crosstab(test_with_rules['true_label'], test_with_rules['transductive_label'], margins=True))
-    
+
     print("\nAssociation Rule Classification:")
     print(pd.crosstab(test_with_rules['true_label'], test_with_rules['association_rule_label'], margins=True))
-    
+
 else:
     print("  ⚠️  Cannot calculate test metrics: true labels not available")
 
